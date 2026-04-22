@@ -1,6 +1,7 @@
 import os
 import tkinter as tk
 from tkinter import filedialog, messagebox
+from tkinter import filedialog, messagebox, ttk
 import fitz  # PyMuPDF
 from PIL import Image, ImageTk
 
@@ -18,6 +19,12 @@ class FirmadorApp:
         self.current_page = None
         self.click_coords = (400, 100) # Coordenadas por defecto
         self.zoom_ratio = 1.0
+        
+        # Nuevas variables para tamaño
+        self.sig_w = tk.IntVar(value=100)
+        self.sig_h = tk.IntVar(value=50)
+        self.sig_w.trace_add("write", lambda *args: self.draw_signature_marker())
+        self.sig_h.trace_add("write", lambda *args: self.draw_signature_marker())
 
         self.setup_ui()
 
@@ -31,8 +38,21 @@ class FirmadorApp:
         tk.Button(control_panel, text="2. Seleccionar Firma (PNG/JPG)", command=self.select_signature).pack(side=tk.LEFT, padx=5)
         tk.Button(control_panel, text="3. Procesar Todo", command=self.process_all, bg="green", fg="white").pack(side=tk.RIGHT, padx=5)
         
+
+        # Controles de tamaño
+        tk.Label(control_panel, text="Ancho:").pack(side=tk.LEFT, padx=(20, 2))
+        tk.Entry(control_panel, textvariable=self.sig_w, width=5).pack(side=tk.LEFT)
+        tk.Label(control_panel, text="Alto:").pack(side=tk.LEFT, padx=(10, 2))
+        tk.Entry(control_panel, textvariable=self.sig_h, width=5).pack(side=tk.LEFT)
+
         self.status_label = tk.Label(self.root, text="Seleccione una carpeta para comenzar", fg="blue")
         self.status_label.pack(side=tk.TOP)
+
+        # Barra de progreso
+        self.progress = ttk.Progressbar(self.root, orient=tk.HORIZONTAL, length=400, mode='determinate')
+        self.progress.pack(side=tk.TOP, pady=5)
+
+        tk.Button(control_panel, text="3. Procesar Todo", command=self.process_all, bg="#4CAF50", fg="white", font=('Arial', 10, 'bold')).pack(side=tk.RIGHT, padx=5)
 
         # Área de visualización del PDF
         self.canvas = tk.Canvas(self.root, bg="gray")
@@ -46,6 +66,9 @@ class FirmadorApp:
             files = [f for f in os.listdir(self.input_folder) if f.endswith(".pdf")]
             # Listar PDFs ignorando mayúsculas/minúsculas
             files = [f for f in os.listdir(self.input_folder) if f.lower().endswith(".pdf")]
+            # Listar PDFs reales ignorando mayúsculas/minúsculas y evitando carpetas
+            files = [f for f in os.listdir(self.input_folder) if f.lower().endswith(".pdf") and os.path.isfile(os.path.join(self.input_folder, f))]
+            
             if files:
                 self.load_pdf_preview(os.path.join(self.input_folder, files[0]))
                 self.output_folder = os.path.join(self.input_folder, "firmados")
@@ -63,6 +86,7 @@ class FirmadorApp:
         """Carga la primera página del PDF y la muestra en el canvas."""
         if self.pdf_doc:
             self.pdf_doc.close()
+        self.canvas.delete("all")
         self.pdf_doc = fitz.open(pdf_path)
         page = self.pdf_doc[0]
         
@@ -97,6 +121,13 @@ class FirmadorApp:
         
         # Dibujar un rectángulo simulando el tamaño de la firma (100x50 aprox)
         w, h = 60 * self.zoom_ratio, 30 * self.zoom_ratio
+        # Usar los valores de las variables de ancho/alto ajustados al zoom
+        try:
+            w = self.sig_w.get() * self.zoom_ratio
+            h = self.sig_h.get() * self.zoom_ratio
+        except:
+            return # Evitar error si el campo está vacío temporalmente
+            
         self.canvas.create_rectangle(
             screen_x, screen_y, screen_x + w, screen_y + h, 
             outline="red", width=2, tags="marker"
@@ -111,10 +142,18 @@ class FirmadorApp:
 
         files = [f for f in os.listdir(self.input_folder) if f.endswith(".pdf")]
         files = [f for f in os.listdir(self.input_folder) if f.lower().endswith(".pdf")]
+        files = [f for f in os.listdir(self.input_folder) if f.lower().endswith(".pdf") and os.path.isfile(os.path.join(self.input_folder, f))]
+        
+        # Configurar progreso
+        self.progress["maximum"] = len(files)
+        self.progress["value"] = 0
         count = 0
 
         # Dimensiones deseadas para la firma
         sig_w, sig_h = 100, 50 
+        # Dimensiones deseadas para la firma desde la UI
+        sig_w = self.sig_w.get()
+        sig_h = self.sig_h.get()
 
         for filename in files:
             input_path = os.path.join(self.input_folder, filename)
@@ -137,9 +176,12 @@ class FirmadorApp:
                 doc.save(output_path)
                 doc.close()
                 count += 1
+                self.progress["value"] = count
+                self.root.update_idletasks()
             except Exception as e:
                 print(f"Error procesando {filename}: {e}")
 
+        self.status_label.config(text=f"Proceso finalizado: {count} archivos.")
         messagebox.showinfo("Completado", f"Se han procesado {count} archivos en:\n{self.output_folder}")
 
 if __name__ == "__main__":
